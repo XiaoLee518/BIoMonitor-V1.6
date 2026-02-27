@@ -1,0 +1,2593 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ESP32 BioMonitor v22 - 生理訊號監測系統</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.min.css">
+    <!-- 匯出功能所需庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <!-- 自訂樣式 -->
+    <link rel="stylesheet" href="style.css">
+    <!-- 內嵌樣式 (從對照檔案複製，確保所有元件樣式正確) -->
+    <style>
+        :root {
+            --primary-color: #1e3a8a;
+            --secondary-color: #3b82f6;
+            --accent-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --light-color: #f8fafc;
+            --dark-color: #1e293b;
+            --text-color: #334155;
+            --border-color: #e5e7eb;
+            --card-bg: #ffffff;
+            --sidebar-width: 250px;
+            --header-height: 70px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+        }
+
+        body {
+            background-color: var(--light-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            overflow-x: hidden;
+            transition: all 0.3s ease;
+        }
+
+        /* 頂部導航欄 */
+        .header {
+            background-color: var(--primary-color);
+            color: white;
+            height: var(--header-height);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .logo i {
+            font-size: 2rem;
+            color: var(--accent-color);
+        }
+
+        .logo h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        .language-selector {
+            position: relative;
+        }
+
+        .language-selector select {
+            background-color: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            outline: none;
+            min-width: 120px;
+        }
+
+        /* 側邊欄 */
+        .sidebar {
+            position: fixed;
+            top: var(--header-height);
+            left: 0;
+            bottom: 0;
+            width: var(--sidebar-width);
+            background-color: var(--card-bg);
+            border-right: 1px solid var(--border-color);
+            padding: 1.5rem 0;
+            overflow-y: auto;
+            z-index: 900;
+            transition: transform 0.3s ease;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1rem 1.5rem;
+            color: var(--text-color);
+            text-decoration: none;
+            border-left: 4px solid transparent;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .nav-item:hover {
+            background-color: rgba(59, 130, 246, 0.05);
+            border-left-color: var(--secondary-color);
+        }
+
+        .nav-item.active {
+            background-color: rgba(59, 130, 246, 0.1);
+            border-left-color: var(--secondary-color);
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+
+        .nav-item i {
+            width: 24px;
+            text-align: center;
+        }
+
+        /* 主內容區 */
+        .main-content {
+            margin-left: var(--sidebar-width);
+            margin-top: var(--header-height);
+            padding: 2rem;
+            min-height: calc(100vh - var(--header-height));
+            transition: margin-left 0.3s ease;
+        }
+
+        .tab-content {
+            display: none;
+            animation: fadeIn 0.5s ease;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* 卡片樣式 */
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+            border: 1px solid var(--border-color);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 2px solid var(--border-color);
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .card-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: var(--primary-color);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* 按鈕樣式 */
+        .btn {
+            padding: 0.7rem 1.5rem;
+            border-radius: 8px;
+            border: none;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            text-align: center;
+            min-height: 44px;
+        }
+
+        .btn-primary {
+            background-color: var(--secondary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background-color: var(--primary-color);
+        }
+
+        .btn-success {
+            background-color: var(--accent-color);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background-color: #0da271;
+        }
+
+        .btn-danger {
+            background-color: var(--danger-color);
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background-color: #dc2626;
+        }
+
+        .btn-outline {
+            background-color: transparent;
+            color: var(--secondary-color);
+            border: 1px solid var(--secondary-color);
+        }
+
+        .btn-outline:hover {
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+
+        .btn-warning {
+            background-color: var(--warning-color);
+            color: white;
+        }
+
+        .btn-warning:hover {
+            background-color: #d97706;
+        }
+
+        /* 連線控制面板 */
+        .connection-panel {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            align-items: center;
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.7rem 1.2rem;
+            background-color: rgba(239, 68, 68, 0.1);
+            border-radius: 8px;
+            border: 1px solid rgba(239, 68, 68, 0.2);
+        }
+
+        .connection-status.connected {
+            background-color: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.2);
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: var(--danger-color);
+        }
+
+        .status-dot.connected {
+            background-color: var(--accent-color);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        /* 儀表板樣式 */
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .metric-card {
+            text-align: center;
+            padding: 1.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .metric-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(to right, var(--accent-color), var(--secondary-color));
+        }
+
+        .metric-value {
+            font-size: 2.8rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin: 0.5rem 0;
+            font-family: 'Courier New', monospace;
+        }
+
+        .metric-label {
+            font-size: 1rem;
+            color: var(--text-color);
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        .metric-unit {
+            font-size: 0.9rem;
+            color: var(--secondary-color);
+            margin-bottom: 0.5rem;
+        }
+
+        .metric-trend {
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            display: inline-block;
+        }
+
+        .trend-up {
+            background-color: rgba(239, 68, 68, 0.1);
+            color: var(--danger-color);
+        }
+
+        .trend-down {
+            background-color: rgba(16, 185, 129, 0.1);
+            color: var(--accent-color);
+        }
+
+        /* 圖表容器 */
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+            margin: 1.5rem 0;
+        }
+
+        /* 數字儀表板 */
+        .digital-gauge {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto;
+            padding: 1.5rem;
+            background: linear-gradient(145deg, var(--card-bg), #e2e8f0);
+            border-radius: 16px;
+            box-shadow: 
+                0 10px 20px rgba(0, 0, 0, 0.1),
+                inset 0 1px 0 rgba(255, 255, 255, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .gauge-value {
+            font-size: 4rem;
+            font-weight: 800;
+            color: var(--primary-color);
+            text-align: center;
+            margin: 1rem 0;
+            font-family: 'Courier New', monospace;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .gauge-label {
+            font-size: 1.2rem;
+            color: var(--text-color);
+            text-align: center;
+            margin-bottom: 1rem;
+        }
+
+        .gauge-bar {
+            height: 20px;
+            background: linear-gradient(to right, 
+                #10b981 0%, 
+                #34d399 25%, 
+                #fbbf24 50%, 
+                #f59e0b 75%, 
+                #ef4444 100%);
+            border-radius: 10px;
+            margin: 1rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .gauge-marker {
+            position: absolute;
+            top: 0;
+            width: 3px;
+            height: 100%;
+            background-color: var(--dark-color);
+            transform: translateX(-50%);
+            transition: left 1s ease;
+        }
+
+        .gauge-levels {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 0.5rem;
+            font-size: 0.8rem;
+            color: var(--text-color);
+        }
+
+        .stress-indicator {
+            padding: 0.8rem 1.5rem;
+            border-radius: 25px;
+            font-weight: 600;
+            text-align: center;
+            margin-top: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        .stress-relaxed {
+            background-color: rgba(16, 185, 129, 0.15);
+            color: var(--accent-color);
+            border: 2px solid var(--accent-color);
+        }
+
+        .stress-mild {
+            background-color: rgba(245, 158, 11, 0.15);
+            color: var(--warning-color);
+            border: 2px solid var(--warning-color);
+        }
+
+        .stress-high {
+            background-color: rgba(239, 68, 68, 0.15);
+            color: var(--danger-color);
+            border: 2px solid var(--danger-color);
+        }
+
+        /* 連線選項卡片 */
+        .connection-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .connection-card {
+            border: 2px solid var(--border-color);
+            border-radius: 10px;
+            padding: 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            min-width: 200px;
+            flex: 1;
+        }
+
+        .connection-card:hover {
+            border-color: var(--secondary-color);
+            transform: translateY(-5px);
+        }
+
+        .connection-card.selected {
+            border-color: var(--secondary-color);
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        .connection-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            color: var(--secondary-color);
+        }
+
+        /* 裝置列表 */
+        .device-list {
+            margin: 1.5rem 0;
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        .device-item {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .device-item:hover {
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        .device-item:last-child {
+            border-bottom: none;
+        }
+
+        .device-name {
+            font-weight: 600;
+            margin-bottom: 0.3rem;
+        }
+
+        .device-info {
+            font-size: 0.9rem;
+            color: var(--text-color);
+            opacity: 0.7;
+        }
+
+        /* 串列數據監控 */
+        .serial-monitor {
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 1.5rem 0;
+            background-color: #0f172a;
+            color: #e2e8f0;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .serial-line {
+            padding: 0.2rem 0;
+            border-bottom: 1px solid #1e293b;
+        }
+
+        .serial-line:last-child {
+            border-bottom: none;
+        }
+
+        /* 數據包解析 */
+        .packet-info {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .packet-field {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.8rem;
+            background-color: var(--light-color);
+            border-radius: 6px;
+        }
+
+        .packet-label {
+            font-weight: 600;
+        }
+
+        .packet-value {
+            color: var(--primary-color);
+            font-family: 'Courier New', monospace;
+        }
+
+        /* CSV導入分析頁面 */
+        .csv-upload-area {
+            border: 2px dashed var(--border-color);
+            border-radius: 12px;
+            padding: 3rem;
+            text-align: center;
+            margin: 1.5rem 0;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .csv-upload-area:hover {
+            border-color: var(--secondary-color);
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        .csv-upload-area.dragover {
+            border-color: var(--accent-color);
+            background-color: rgba(16, 185, 129, 0.05);
+        }
+
+        .csv-preview {
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        .csv-preview table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .csv-preview th {
+            background-color: var(--light-color);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .csv-preview th, .csv-preview td {
+            padding: 0.8rem;
+            border-bottom: 1px solid var(--border-color);
+            text-align: left;
+        }
+
+        .csv-preview tr:hover {
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        /* 匯出選項 */
+        .export-options {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .export-option {
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .export-option:hover {
+            border-color: var(--secondary-color);
+            transform: translateY(-3px);
+        }
+
+        .export-icon {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            color: var(--secondary-color);
+        }
+
+        /* 響應式設計 */
+        @media (max-width: 1200px) {
+            .dashboard {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 992px) {
+            .sidebar {
+                transform: translateX(-100%);
+                width: 280px;
+            }
+            
+            .sidebar.active {
+                transform: translateX(0);
+                box-shadow: 5px 0 15px rgba(0, 0, 0, 0.1);
+            }
+            
+            .main-content {
+                margin-left: 0;
+                padding: 1rem;
+            }
+            
+            .mobile-menu-toggle {
+                display: block !important;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header {
+                padding: 0 1rem;
+                height: 60px;
+            }
+            
+            .logo h1 {
+                font-size: 1.1rem;
+            }
+            
+            .header-controls {
+                gap: 0.8rem;
+            }
+            
+            .language-selector select {
+                min-width: 100px;
+                padding: 0.4rem 0.8rem;
+                font-size: 0.9rem;
+            }
+            
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+            
+            .main-content {
+                padding: 1rem;
+                margin-top: 60px;
+            }
+            
+            .connection-options {
+                flex-direction: column;
+            }
+            
+            .connection-card {
+                min-width: 100%;
+            }
+            
+            .metric-value {
+                font-size: 2.2rem;
+            }
+            
+            .digital-gauge {
+                padding: 1rem;
+            }
+            
+            .gauge-value {
+                font-size: 3rem;
+            }
+            
+            .packet-info {
+                grid-template-columns: 1fr;
+            }
+            
+            .export-options {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .card-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .export-options {
+                grid-template-columns: 1fr;
+            }
+            
+            .btn {
+                width: 100%;
+                justify-content: center;
+            }
+            
+            .connection-panel {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .metric-value {
+                font-size: 1.8rem;
+            }
+            
+            .gauge-value {
+                font-size: 2.5rem;
+            }
+        }
+
+        /* 移動端漢堡菜單 */
+        .mobile-menu-toggle {
+            display: none;
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.5rem;
+            cursor: pointer;
+            padding: 0.5rem;
+        }
+
+        /* 通知系統 */
+        .notification {
+            position: fixed;
+            top: 90px;
+            right: 20px;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            background-color: white;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            z-index: 2000;
+            transform: translateX(150%);
+            transition: transform 0.3s ease;
+            max-width: 400px;
+        }
+
+        .notification.show {
+            transform: translateX(0);
+        }
+
+        .notification-success {
+            border-left: 4px solid var(--accent-color);
+        }
+
+        .notification-error {
+            border-left: 4px solid var(--danger-color);
+        }
+
+        .notification-info {
+            border-left: 4px solid var(--secondary-color);
+        }
+
+        /* 進度條 */
+        .progress-container {
+            margin: 1.5rem 0;
+        }
+
+        .progress-bar {
+            height: 10px;
+            background-color: var(--border-color);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background-color: var(--accent-color);
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+
+        /* 頁籤切換 */
+        .tab-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            border-bottom: 2px solid var(--border-color);
+            margin-bottom: 1.5rem;
+        }
+
+        .tab-button {
+            padding: 0.8rem 1.5rem;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            color: var(--text-color);
+            border-bottom: 3px solid transparent;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .tab-button:hover {
+            color: var(--secondary-color);
+        }
+
+        .tab-button.active {
+            color: var(--secondary-color);
+            border-bottom-color: var(--secondary-color);
+        }
+
+        /* 通訊設定面板 */
+        .comm-settings {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .setting-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .setting-group label {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .setting-group select, .setting-group input {
+            padding: 0.7rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background-color: var(--card-bg);
+            color: var(--text-color);
+        }
+
+        /* 數據通訊狀態指示燈 */
+        .comm-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .comm-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: var(--danger-color);
+        }
+
+        .comm-indicator.active {
+            background-color: var(--accent-color);
+            animation: pulse 1.5s infinite;
+        }
+
+        /* 展開/收起面板 */
+        .expandable-panel {
+            margin: 1.5rem 0;
+        }
+
+        .expandable-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background-color: var(--light-color);
+            border-radius: 8px;
+            cursor: pointer;
+            border: 1px solid var(--border-color);
+        }
+
+        .expandable-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease;
+        }
+
+        .expandable-content.expanded {
+            max-height: 1000px;
+            padding: 1rem;
+            border: 1px solid var(--border-color);
+            border-top: none;
+            border-radius: 0 0 8px 8px;
+        }
+
+        /* 代碼塊樣式 */
+        .code-block {
+            background-color: #0f172a;
+            color: #e2e8f0;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+
+        /* 表格樣式 */
+        .table-container {
+            overflow-x: auto;
+            margin: 1.5rem 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 600px;
+        }
+
+        th {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        td {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        tbody tr:hover {
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        /* 檔案上傳 */
+        .file-upload-wrapper {
+            position: relative;
+            width: 100%;
+            margin: 1.5rem 0;
+        }
+
+        .file-upload-input {
+            display: none;
+        }
+
+        .file-upload-label {
+            display: block;
+            padding: 2rem;
+            border: 2px dashed var(--border-color);
+            border-radius: 12px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .file-upload-label:hover {
+            border-color: var(--secondary-color);
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        /* 載入動畫 */
+        .loading-spinner {
+            display: inline-block;
+            width: 30px;
+            height: 30px;
+            border: 3px solid rgba(59, 130, 246, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--secondary-color);
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* 數據分析結果 */
+        .analysis-results {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .analysis-card {
+            padding: 1.5rem;
+            border-radius: 12px;
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+        }
+
+        .analysis-value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin: 0.5rem 0;
+        }
+
+        /* 匯出進度 */
+        .export-progress {
+            margin: 1.5rem 0;
+        }
+
+        .progress-text {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        /* 語言切換樣式 */
+        .lang-zh { display: block; }
+        .lang-en { display: none; }
+        
+        body.lang-en .lang-zh { display: none; }
+        body.lang-en .lang-en { display: block; }
+
+        /* 覆蓋圖層（用於載入中） */
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 3000;
+            display: none;
+        }
+
+        .overlay.active {
+            display: flex;
+        }
+
+        .overlay-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 12px;
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+
+        /* 首次使用提示樣式 */
+        .first-use-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 4000;
+        }
+
+        .first-use-content {
+            background-color: white;
+            border-radius: 12px;
+            padding: 2.5rem;
+            max-width: 700px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .first-use-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .first-use-header h2 {
+            color: var(--primary-color);
+            margin-bottom: 0.5rem;
+        }
+
+        .first-use-step {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            background-color: var(--light-color);
+            border-radius: 8px;
+            border-left: 4px solid var(--secondary-color);
+        }
+
+        .first-use-step h3 {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            color: var(--primary-color);
+        }
+
+        .first-use-step ol, .first-use-step ul {
+            margin-left: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .first-use-step li {
+            margin-bottom: 0.5rem;
+        }
+
+        .first-use-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 2rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .first-use-checkbox {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* 條列式分析樣式 */
+        .analysis-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .analysis-list-item {
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .analysis-list-item:hover {
+            border-color: var(--secondary-color);
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        .analysis-list-item.active {
+            border-color: var(--secondary-color);
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+
+        .analysis-list-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .analysis-list-title {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+
+        .analysis-list-content {
+            display: none;
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .analysis-list-item.active .analysis-list-content {
+            display: block;
+        }
+
+        /* 雙儀表板樣式 */
+        .dual-gauge-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        @media (max-width: 768px) {
+            .dual-gauge-container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 即時基準線監控樣式 */
+        .real-time-baseline {
+            background-color: rgba(16, 185, 129, 0.05);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .real-time-baseline-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .real-time-baseline-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .baseline-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: var(--warning-color);
+        }
+
+        .baseline-dot.calculated {
+            background-color: var(--accent-color);
+            animation: pulse 1.5s infinite;
+        }
+
+        .real-time-baseline-values {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+
+        .baseline-value-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.8rem;
+            background-color: rgba(255, 255, 255, 0.7);
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body class="lang-zh">
+    <!-- 首次使用提示模態框 (與原始相同) -->
+    <div id="firstUseModal" class="first-use-modal">
+        <div class="first-use-content">
+            <div class="first-use-header">
+                <h2><i class="fas fa-heartbeat"></i> ESP32 BioMonitor v22</h2>
+                <p class="lang-zh">歡迎使用生理訊號監測系統</p>
+                <p class="lang-en">Welcome to Physiological Signal Monitoring System</p>
+            </div>
+            <div class="first-use-step">
+                <h3><i class="fas fa-plug"></i> <span class="lang-zh">步驟1：連線裝置</span><span class="lang-en">Step 1: Connect Device</span></h3>
+                <ol class="lang-zh"><li>確保 ESP32 BioMonitor 裝置已開機</li><li>點擊「藍牙連線」或「USB連線」按鈕</li><li>將感測器正確佩戴於手指或手腕</li></ol>
+                <ol class="lang-en"><li>Ensure ESP32 BioMonitor is powered on</li><li>Click "Bluetooth" or "USB Connect" button</li><li>Properly wear sensors on finger or wrist</li></ol>
+            </div>
+            <div class="first-use-step">
+                <h3><i class="fas fa-sliders-h"></i> <span class="lang-zh">步驟2：基準值校正</span><span class="lang-en">Step 2: Baseline Calibration</span></h3>
+                <ol class="lang-zh"><li>在放鬆狀態下，點擊「開始校正」按鈕</li><li>保持靜坐放鬆60秒，避免說話或移動</li><li>系統將自動計算您的基準生理值</li></ol>
+                <ol class="lang-en"><li>In relaxed state, click "Calibrate" button</li><li>Stay still and relaxed for 60 seconds</li><li>System will automatically calculate baseline values</li></ol>
+            </div>
+            <div class="first-use-step">
+                <h3><i class="fas fa-chart-line"></i> <span class="lang-zh">步驟3：實驗監控</span><span class="lang-en">Step 3: Experiment Monitoring</span></h3>
+                <ol class="lang-zh"><li>點擊「開始紀錄」按鈕開始數據收集</li><li>進行您的實驗或活動</li><li>即時監控生理訊號變化</li><li>點擊「停止並分析」按鈕結束紀錄</li></ol>
+                <ol class="lang-en"><li>Click "Start Recording" to begin data collection</li><li>Proceed with your experiment or activity</li><li>Monitor physiological signal changes in real-time</li><li>Click "Stop & Analyze" to end recording</li></ol>
+            </div>
+            <div class="first-use-actions">
+                <div class="first-use-checkbox">
+                    <input type="checkbox" id="dontShowAgain">
+                    <label for="dontShowAgain" class="lang-zh">不再顯示此提示</label>
+                    <label for="dontShowAgain" class="lang-en">Don't show again</label>
+                </div>
+                <button class="btn btn-primary" id="closeFirstUseModal">
+                    <span class="lang-zh">開始使用</span>
+                    <span class="lang-en">Get Started</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 頂部導航欄 -->
+    <header class="header">
+        <div class="logo">
+            <i class="fas fa-heartbeat"></i>
+            <h1 class="lang-zh">ESP32 BioMonitor v22</h1>
+            <h1 class="lang-en">ESP32 BioMonitor v22</h1>
+        </div>
+        <button class="mobile-menu-toggle" id="mobileMenuToggle">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="header-controls">
+            <div class="language-selector">
+                <select id="languageSelect">
+                    <option value="zh">繁體中文</option>
+                    <option value="en">English</option>
+                </select>
+            </div>
+        </div>
+    </header>
+
+    <!-- 側邊欄導航 (新增更新日誌連結) -->
+    <nav class="sidebar" id="sidebar">
+        <a href="#live" class="nav-item active" data-tab="live">
+            <i class="fas fa-heartbeat"></i>
+            <span class="lang-zh">壓力檢測 (Live)</span>
+            <span class="lang-en">Stress Detection (Live)</span>
+        </a>
+        <a href="#report" class="nav-item" data-tab="report">
+            <i class="fas fa-chart-bar"></i>
+            <span class="lang-zh">即時報告</span>
+            <span class="lang-en">Live Report</span>
+        </a>
+        <a href="#csv-analysis" class="nav-item" data-tab="csv-analysis">
+            <i class="fas fa-file-csv"></i>
+            <span class="lang-zh">CSV分析</span>
+            <span class="lang-en">CSV Analysis</span>
+        </a>
+        <a href="#settings" class="nav-item" data-tab="settings">
+            <i class="fas fa-cog"></i>
+            <span class="lang-zh">參數設定</span>
+            <span class="lang-en">Settings</span>
+        </a>
+        <!-- 新增更新日誌連結 -->
+        <a href="changelog.html" class="nav-item">
+            <i class="fas fa-history"></i>
+            <span class="lang-zh">更新日誌</span>
+            <span class="lang-en">Changelog</span>
+        </a>
+    </nav>
+
+    <!-- 主內容區 (完整移植自對照檔案) -->
+    <main class="main-content" id="mainContent">
+        <!-- 壓力檢測 (Live) 頁面 -->
+        <div id="live" class="tab-content active">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title"><i class="fas fa-heartbeat"></i> <span class="lang-zh">壓力檢測與即時監控</span><span class="lang-en">Stress Detection & Real-time Monitoring</span></h2>
+                    <div class="comm-status">
+                        <div class="comm-indicator" id="commIndicator"></div>
+                        <span id="commStatusText" class="lang-zh">未連線</span>
+                        <span id="commStatusTextEn" class="lang-en">Disconnected</span>
+                    </div>
+                </div>
+                
+                <!-- 連線控制面板 -->
+                <div class="connection-panel">
+                    <div class="connection-status" id="connectionStatus">
+                        <div class="status-dot" id="statusDot"></div>
+                        <span id="statusText" class="lang-zh">未連線</span>
+                        <span id="statusTextEn" class="lang-en">Disconnected</span>
+                    </div>
+                    
+                    <button class="btn btn-primary" id="bluetoothConnectBtn">
+                        <i class="fas fa-bluetooth"></i> <span class="lang-zh">藍牙連線</span><span class="lang-en">Bluetooth</span>
+                    </button>
+                    
+                    <button class="btn btn-success" id="usbConnectBtn">
+                        <i class="fas fa-usb"></i> <span class="lang-zh">USB連線</span><span class="lang-en">USB Connect</span>
+                    </button>
+                    
+                    <button class="btn btn-warning" id="simulateBtn">
+                        <i class="fas fa-laptop-code"></i> <span class="lang-zh">模擬數據</span><span class="lang-en">Simulate</span>
+                    </button>
+                    
+                    <button class="btn btn-danger" id="disconnectBtn" style="display: none;">
+                        <i class="fas fa-unlink"></i> <span class="lang-zh">斷開連線</span><span class="lang-en">Disconnect</span>
+                    </button>
+                    
+                    <button class="btn btn-success" id="calibrateBtn">
+                        <i class="fas fa-sliders-h"></i> <span class="lang-zh">開始校正 (<span id="calibrationDurationDisplay">60</span>秒)</span><span class="lang-en">Calibrate (<span id="calibrationDurationDisplayEn">60</span>s)</span>
+                    </button>
+                </div>
+                
+                <!-- 雙儀表板：即時緊張指數 vs 綜合緊張指數 -->
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-gauge-high"></i> <span class="lang-zh">緊張指數監控</span><span class="lang-en">Stress Index Monitoring</span></h3>
+                    <div class="dual-gauge-container">
+                        <!-- 即時緊張指數 -->
+                        <div class="digital-gauge">
+                            <div class="gauge-label lang-zh">即時緊張指數</div>
+                            <div class="gauge-label lang-en">Real-time Stress Index</div>
+                            <div class="gauge-value" id="stressGaugeValue">--</div>
+                            <div class="gauge-bar">
+                                <div class="gauge-marker" id="gaugeMarker" style="left: 0%;"></div>
+                            </div>
+                            <div class="gauge-levels">
+                                <span>0</span>
+                                <span>25</span>
+                                <span>50</span>
+                                <span>75</span>
+                                <span>100</span>
+                            </div>
+                            <div class="stress-indicator" id="stressIndicator">
+                                <span class="lang-zh">未連線</span>
+                                <span class="lang-en">Disconnected</span>
+                            </div>
+                        </div>
+                        
+                        <!-- 綜合緊張指數 -->
+                        <div class="digital-gauge">
+                            <div class="gauge-label lang-zh">綜合緊張指數</div>
+                            <div class="gauge-label lang-en">Comprehensive Stress Index</div>
+                            <div class="gauge-value" id="comprehensiveStressValue">--</div>
+                            <div class="gauge-bar">
+                                <div class="gauge-marker" id="comprehensiveGaugeMarker" style="left: 0%;"></div>
+                            </div>
+                            <div class="gauge-levels">
+                                <span>0</span>
+                                <span>25</span>
+                                <span>50</span>
+                                <span>75</span>
+                                <span>100</span>
+                            </div>
+                            <div class="stress-indicator" id="comprehensiveStressIndicator">
+                                <span class="lang-zh">未計算</span>
+                                <span class="lang-en">Not Calculated</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="real-time-baseline">
+                        <div class="real-time-baseline-header">
+                            <h4 class="lang-zh"><i class="fas fa-chart-line"></i> 即時基準線監控</h4>
+                            <h4 class="lang-en"><i class="fas fa-chart-line"></i> Real-time Baseline Monitoring</h4>
+                            <div class="real-time-baseline-status">
+                                <div class="baseline-dot" id="baselineDot"></div>
+                                <span id="baselineStatusText" class="lang-zh">未計算</span>
+                                <span id="baselineStatusTextEn" class="lang-en">Not Calculated</span>
+                            </div>
+                        </div>
+                        
+                        <div class="real-time-baseline-values">
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">HR 基準值：</span>
+                                <span class="lang-en">HR Baseline:</span>
+                                <span class="packet-value" id="hrBaselineValueLive">--</span>
+                                <span class="packet-label">BPM</span>
+                            </div>
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">HR 緊張閾值：</span>
+                                <span class="lang-en">HR Stress Threshold:</span>
+                                <span class="packet-value" id="hrThresholdValueLive">--</span>
+                                <span class="packet-label">BPM</span>
+                            </div>
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">GSR 基準值：</span>
+                                <span class="lang-en">GSR Baseline:</span>
+                                <span class="packet-value" id="gsrBaselineValueLive">--</span>
+                                <span class="packet-label">μS</span>
+                            </div>
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">GSR 緊張閾值：</span>
+                                <span class="lang-en">GSR Stress Threshold:</span>
+                                <span class="packet-value" id="gsrThresholdValueLive">--</span>
+                                <span class="packet-label">μS</span>
+                            </div>
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">Resp 基準值：</span>
+                                <span class="lang-en">Resp Baseline:</span>
+                                <span class="packet-value" id="respBaselineValueLive">--</span>
+                                <span class="packet-label">RPM</span>
+                            </div>
+                            <div class="baseline-value-item">
+                                <span class="lang-zh">Resp 緊張閾值：</span>
+                                <span class="lang-en">Resp Stress Threshold:</span>
+                                <span class="packet-value" id="respThresholdValueLive">--</span>
+                                <span class="packet-label">RPM</span>
+                            </div>
+                        </div>
+                        
+                        <div class="progress-container">
+                            <div class="progress-text">
+                                <span class="lang-zh">基準數據收集進度：</span>
+                                <span class="lang-en">Baseline Collection Progress:</span>
+                                <span id="baselineProgressPercentLive">0%</span>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="baselineProgressBarLive" style="width: 0%"></div>
+                            </div>
+                            <div id="baselineTimeRemainingLive">
+                                <span class="lang-zh">剩餘時間：</span>
+                                <span class="lang-en">Time Remaining:</span>
+                                <span id="baselineTimeValueLive">00:<span id="baselineSecondsDisplayLive">60</span></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 生理數據儀表板 -->
+                <div class="dashboard">
+                    <div class="card metric-card">
+                        <div class="metric-label lang-zh">心率 (HR)</div>
+                        <div class="metric-label lang-en">Heart Rate (HR)</div>
+                        <div class="metric-value" id="hrValue">--</div>
+                        <div class="metric-unit">BPM</div>
+                        <div class="metric-trend" id="hrTrend">
+                            <i class="fas fa-minus"></i> <span class="lang-zh">等待數據</span><span class="lang-en">Waiting</span>
+                        </div>
+                    </div>
+                    
+                    <div class="card metric-card">
+                        <div class="metric-label lang-zh">膚電反應 (GSR)</div>
+                        <div class="metric-label lang-en">GSR</div>
+                        <div class="metric-value" id="gsrValue">--</div>
+                        <div class="metric-unit">μS</div>
+                        <div class="metric-trend" id="gsrTrend">
+                            <i class="fas fa-minus"></i> <span class="lang-zh">等待數據</span><span class="lang-en">Waiting</span>
+                        </div>
+                    </div>
+                    
+                    <div class="card metric-card">
+                        <div class="metric-label lang-zh">呼吸頻率 (Resp)</div>
+                        <div class="metric-label lang-en">Respiration (Resp)</div>
+                        <div class="metric-value" id="respValue">--</div>
+                        <div class="metric-unit">RPM</div>
+                        <div class="metric-trend" id="respTrend">
+                            <i class="fas fa-minus"></i> <span class="lang-zh">等待數據</span><span class="lang-en">Waiting</span>
+                        </div>
+                    </div>
+                    
+                    <div class="card metric-card">
+                        <div class="metric-label lang-zh">緊張指數</div>
+                        <div class="metric-label lang-en">Stress Index</div>
+                        <div class="metric-value" id="stressValue">--</div>
+                        <div class="metric-unit">指數</div>
+                        <div class="metric-trend" id="stressStatus">
+                            <span class="lang-zh">未校正</span>
+                            <span class="lang-en">Uncalibrated</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 即時波形圖 -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-chart-line"></i> <span class="lang-zh">即時波形圖</span><span class="lang-en">Real-time Waveform</span></h3>
+                        <div>
+                            <button class="btn btn-outline" id="startRecordingBtn">
+                                <i class="fas fa-record-vinyl"></i> <span class="lang-zh">開始紀錄</span><span class="lang-en">Start Recording</span>
+                            </button>
+                            <button class="btn btn-danger" id="stopAnalyzeBtn">
+                                <i class="fas fa-stop"></i> <span class="lang-zh">停止並分析</span><span class="lang-en">Stop & Analyze</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-container">
+                        <canvas id="liveChart"></canvas>
+                    </div>
+                    
+                    <div class="progress-container">
+                        <div class="lang-zh">校正進度</div>
+                        <div class="lang-en">Calibration Progress</div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="calibrationProgress" style="width: 0%"></div>
+                        </div>
+                        <div id="calibrationTime">00:<span id="calibrationSecondsDisplay">60</span></div>
+                    </div>
+                </div>
+                
+                <!-- 原始數據串列監控 -->
+                <div class="card" id="rawDataMonitor">
+                    <h3 class="card-title"><i class="fas fa-terminal"></i> <span class="lang-zh">原始數據串列監控</span><span class="lang-en">Raw Data Serial Monitor</span></h3>
+                    <div class="serial-monitor" id="serialMonitor">
+                        <div class="serial-line lang-zh">等待數據輸入...</div>
+                        <div class="serial-line lang-en">Waiting for data...</div>
+                    </div>
+                    <div style="display: flex; gap: 1rem; margin-top: 1rem; flex-wrap: wrap;">
+                        <button class="btn btn-outline" id="clearSerialBtn">
+                            <i class="fas fa-broom"></i> <span class="lang-zh">清除監控</span><span class="lang-en">Clear</span>
+                        </button>
+                        <button class="btn btn-outline" id="pauseSerialBtn">
+                            <i class="fas fa-pause"></i> <span class="lang-zh">暫停更新</span><span class="lang-en">Pause</span>
+                        </button>
+                        <button class="btn btn-outline" id="exportSerialBtn">
+                            <i class="fas fa-download"></i> <span class="lang-zh">匯出數據</span><span class="lang-en">Export</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 訊號品質監控面板 -->
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-info-circle"></i> <span class="lang-zh">訊號品質監控</span><span class="lang-en">Signal Quality</span></h3>
+                    <div class="dashboard">
+                        <div class="card metric-card">
+                            <div class="metric-label lang-zh">訊號雜訊比</div>
+                            <div class="metric-label lang-en">Signal-to-Noise</div>
+                            <div class="metric-value" id="snrValue">--</div>
+                            <div class="metric-unit">dB</div>
+                            <div class="metric-trend trend-up">
+                                <i class="fas fa-arrow-up"></i> <span class="lang-zh">良好</span><span class="lang-en">Good</span>
+                            </div>
+                        </div>
+                        
+                        <div class="card metric-card">
+                            <div class="metric-label lang-zh">採樣頻率</div>
+                            <div class="metric-label lang-en">Sampling Rate</div>
+                            <div class="metric-value" id="samplingRate">--</div>
+                            <div class="metric-unit">Hz</div>
+                            <div class="metric-trend trend-down">
+                                <i class="fas fa-check-circle"></i> <span class="lang-zh">穩定</span><span class="lang-en">Stable</span>
+                            </div>
+                        </div>
+                        
+                        <div class="card metric-card">
+                            <div class="metric-label lang-zh">數據丟失率</div>
+                            <div class="metric-label lang-en">Data Loss Rate</div>
+                            <div class="metric-value" id="lossRate">--</div>
+                            <div class="metric-unit">%</div>
+                            <div class="metric-trend trend-down">
+                                <i class="fas fa-arrow-down"></i> <span class="lang-zh">優異</span><span class="lang-en">Excellent</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 數據統計 -->
+                <div class="packet-info">
+                    <div class="packet-field">
+                        <span class="packet-label lang-zh">連線類型：</span>
+                        <span class="packet-label lang-en">Connection Type:</span>
+                        <span class="packet-value" id="connectionType">無</span>
+                    </div>
+                    <div class="packet-field">
+                        <span class="packet-label lang-zh">數據速率：</span>
+                        <span class="packet-label lang-en">Data Rate:</span>
+                        <span class="packet-value" id="dataRate">0 封包/秒</span>
+                    </div>
+                    <div class="packet-field">
+                        <span class="packet-label lang-zh">接收封包：</span>
+                        <span class="packet-label lang-en">Packets Received:</span>
+                        <span class="packet-value" id="packetCount">0</span>
+                    </div>
+                    <div class="packet-field">
+                        <span class="packet-label lang-zh">錯誤率：</span>
+                        <span class="packet-label lang-en">Error Rate:</span>
+                        <span class="packet-value" id="errorRate">0%</span>
+                    </div>
+                </div>
+                
+                <!-- 連線設定面板 (展開式) -->
+                <div class="expandable-panel">
+                    <div class="expandable-header" id="settingsHeader">
+                        <h3><i class="fas fa-cogs"></i> <span class="lang-zh">連線設定</span><span class="lang-en">Connection Settings</span></h3>
+                        <i class="fas fa-chevron-down" id="settingsToggleIcon"></i>
+                    </div>
+                    <div class="expandable-content" id="settingsContent">
+                        <!-- 藍牙設定 -->
+                        <div class="card" id="bluetoothSettings">
+                            <h3 class="card-title"><i class="fas fa-bluetooth"></i> <span class="lang-zh">藍牙設定</span><span class="lang-en">Bluetooth Settings</span></h3>
+                            
+                            <div class="comm-settings">
+                                <div class="setting-group">
+                                    <label for="bluetoothService" class="lang-zh">服務 UUID</label>
+                                    <label for="bluetoothService" class="lang-en">Service UUID</label>
+                                    <input type="text" id="bluetoothService" value="6e400001-b5a3-f393-e0a9-e50e24dcca9e" placeholder="Bluetooth Service UUID">
+                                </div>
+                                
+                                <div class="setting-group">
+                                    <label for="bluetoothTX" class="lang-zh">TX 特徵值 UUID</label>
+                                    <label for="bluetoothTX" class="lang-en">TX Characteristic UUID</label>
+                                    <input type="text" id="bluetoothTX" value="6e400002-b5a3-f393-e0a9-e50e24dcca9e" placeholder="TX Characteristic UUID">
+                                </div>
+                                
+                                <div class="setting-group">
+                                    <label for="bluetoothRX" class="lang-zh">RX 特徵值 UUID</label>
+                                    <label for="bluetoothRX" class="lang-en">RX Characteristic UUID</label>
+                                    <input type="text" id="bluetoothRX" value="6e400003-b5a3-f393-e0a9-e50e24dcca9e" placeholder="RX Characteristic UUID">
+                                </div>
+                            </div>
+                            
+                            <div style="display: flex; gap: 1rem; margin-top: 1rem; flex-wrap: wrap;">
+                                <button class="btn btn-outline" id="scanBluetoothBtn">
+                                    <i class="fas fa-search"></i> <span class="lang-zh">掃描裝置</span><span class="lang-en">Scan Devices</span>
+                                </button>
+                                <button class="btn btn-outline" id="saveBluetoothSettingsBtn">
+                                    <i class="fas fa-save"></i> <span class="lang-zh">儲存設定</span><span class="lang-en">Save Settings</span>
+                                </button>
+                            </div>
+                            
+                            <div class="device-list" id="bluetoothDeviceList" style="margin-top: 1.5rem; display: none;">
+                                <!-- 藍牙裝置列表將動態生成 -->
+                            </div>
+                        </div>
+                        
+                        <!-- USB設定 -->
+                        <div class="card" id="usbSettings">
+                            <h3 class="card-title"><i class="fas fa-usb"></i> <span class="lang-zh">USB序列埠設定</span><span class="lang-en">USB Serial Settings</span></h3>
+                            
+                            <div class="comm-settings">
+                                <div class="setting-group">
+                                    <label for="baudRate" class="lang-zh">鮑率 (Baud Rate)</label>
+                                    <label for="baudRate" class="lang-en">Baud Rate</label>
+                                    <select id="baudRate">
+                                        <option value="9600">9600</option>
+                                        <option value="19200">19200</option>
+                                        <option value="38400">38400</option>
+                                        <option value="57600">57600</option>
+                                        <option value="115200" selected>115200</option>
+                                        <option value="230400">230400</option>
+                                        <option value="460800">460800</option>
+                                        <option value="921600">921600</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="setting-group">
+                                    <label for="dataBits" class="lang-zh">資料位元</label>
+                                    <label for="dataBits" class="lang-en">Data Bits</label>
+                                    <select id="dataBits">
+                                        <option value="7">7</option>
+                                        <option value="8" selected>8</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="setting-group">
+                                    <label for="stopBits" class="lang-zh">停止位元</label>
+                                    <label for="stopBits" class="lang-en">Stop Bits</label>
+                                    <select id="stopBits">
+                                        <option value="1" selected>1</option>
+                                        <option value="2">2</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div style="display: flex; gap: 1rem; margin-top: 1rem; flex-wrap: wrap;">
+                                <button class="btn btn-outline" id="refreshUSBPortsBtn">
+                                    <i class="fas fa-sync-alt"></i> <span class="lang-zh">重新整理序列埠</span><span class="lang-en">Refresh Ports</span>
+                                </button>
+                                <button class="btn btn-outline" id="saveUSBSettingsBtn">
+                                    <i class="fas fa-save"></i> <span class="lang-zh">儲存設定</span><span class="lang-en">Save Settings</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- 模擬設定 -->
+                        <div class="card" id="simulationSettings">
+                            <h3 class="card-title"><i class="fas fa-laptop-code"></i> <span class="lang-zh">模擬數據設定</span><span class="lang-en">Simulation Settings</span></h3>
+                            
+                            <div class="comm-settings">
+                                <div class="setting-group">
+                                    <label for="simulationRate" class="lang-zh">數據速率</label>
+                                    <label for="simulationRate" class="lang-en">Data Rate</label>
+                                    <select id="simulationRate">
+                                        <option value="100">100 ms (10 Hz)</option>
+                                        <option value="200">200 ms (5 Hz)</option>
+                                        <option value="500" selected>500 ms (2 Hz)</option>
+                                        <option value="1000">1000 ms (1 Hz)</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="setting-group">
+                                    <label for="simulationMode" class="lang-zh">模擬模式</label>
+                                    <label for="simulationMode" class="lang-en">Simulation Mode</label>
+                                    <select id="simulationMode">
+                                        <option value="normal" selected class="lang-zh">正常狀態</option>
+                                        <option value="normal" selected class="lang-en">Normal</option>
+                                        <option value="stress" class="lang-zh">壓力狀態</option>
+                                        <option value="stress" class="lang-en">Stress</option>
+                                        <option value="exercise" class="lang-zh">運動狀態</option>
+                                        <option value="exercise" class="lang-en">Exercise</option>
+                                        <option value="random" class="lang-zh">隨機變化</option>
+                                        <option value="random" class="lang-en">Random</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div style="margin-top: 1rem;">
+                                <button class="btn btn-outline" id="saveSimulationSettingsBtn">
+                                    <i class="fas fa-save"></i> <span class="lang-zh">儲存設定</span><span class="lang-en">Save Settings</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 即時報告頁面 -->
+        <div id="report" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title"><i class="fas fa-chart-bar"></i> <span class="lang-zh">即時數據分析報告</span><span class="lang-en">Live Data Analysis Report</span></h2>
+                    <div>
+                        <button class="btn btn-outline" id="exportReportBtn">
+                            <i class="fas fa-file-export"></i> <span class="lang-zh">匯出報告</span><span class="lang-en">Export Report</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-chart-pie"></i> <span class="lang-zh">統計分析報告</span><span class="lang-en">Statistical Analysis Report</span></h3>
+                    
+                    <!-- 條列式分析選項 -->
+                    <div class="analysis-list">
+                        <div class="analysis-list-item active" data-report-tab="summary">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-chart-bar"></i>
+                                    <span class="lang-zh">綜合分析報告</span>
+                                    <span class="lang-en">Summary Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <!-- 雙儀表板 -->
+                                <div class="dual-gauge-container">
+                                    <!-- 即時緊張指數 -->
+                                    <div class="digital-gauge">
+                                        <div class="gauge-label lang-zh">即時緊張指數</div>
+                                        <div class="gauge-label lang-en">Real-time Stress Index</div>
+                                        <div class="gauge-value" id="reportStressValue1">--</div>
+                                        <div class="gauge-bar">
+                                            <div class="gauge-marker" id="reportGaugeMarker1" style="left: 0%;"></div>
+                                        </div>
+                                        <div class="stress-indicator" id="reportStressIndicator1">
+                                            <span class="lang-zh">等待數據...</span>
+                                            <span class="lang-en">Waiting for data...</span>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- 綜合緊張指數 -->
+                                    <div class="digital-gauge">
+                                        <div class="gauge-label lang-zh">綜合緊張指數</div>
+                                        <div class="gauge-label lang-en">Comprehensive Stress Index</div>
+                                        <div class="gauge-value" id="reportStressValue2">--</div>
+                                        <div class="gauge-bar">
+                                            <div class="gauge-marker" id="reportGaugeMarker2" style="left: 0%;"></div>
+                                        </div>
+                                        <div class="stress-indicator" id="reportStressIndicator2">
+                                            <span class="lang-zh">等待數據...</span>
+                                            <span class="lang-en">Waiting for data...</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="analysis-results">
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">測試持續時間</div>
+                                        <div class="metric-label lang-en">Test Duration</div>
+                                        <div class="analysis-value" id="testDuration">--</div>
+                                        <div class="metric-unit">秒</div>
+                                    </div>
+                                    
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">數據點數量</div>
+                                        <div class="metric-label lang-en">Data Points</div>
+                                        <div class="analysis-value" id="dataPoints">0</div>
+                                        <div class="metric-unit">點</div>
+                                    </div>
+                                    
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">緊張峰值</div>
+                                        <div class="metric-label lang-en">Stress Peak</div>
+                                        <div class="analysis-value" id="stressPeak">--</div>
+                                        <div class="metric-unit">指數</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-report-tab="hr">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-heart"></i>
+                                    <span class="lang-zh">心率 (HR) 分析</span>
+                                    <span class="lang-en">HR Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="hrAvgReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="hrMaxReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="hrMinReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="hrStdReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">超過閾值比例</span><span class="lang-en">Above Threshold %</span></td>
+                                                <td id="hrExceedReport">--%</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-report-tab="gsr">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-bolt"></i>
+                                    <span class="lang-zh">膚電 (GSR) 分析</span>
+                                    <span class="lang-en">GSR Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="gsrAvgReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="gsrMaxReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="gsrMinReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="gsrStdReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">超過閾值比例</span><span class="lang-en">Above Threshold %</span></td>
+                                                <td id="gsrExceedReport">--%</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-report-tab="resp">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-lungs"></i>
+                                    <span class="lang-zh">呼吸頻率 (Resp) 分析</span>
+                                    <span class="lang-en">Respiration Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="respAvgReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="respMaxReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="respMinReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="respStdReport">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">超過閾值比例</span><span class="lang-en">Above Threshold %</span></td>
+                                                <td id="respExceedReport">--%</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-container">
+                        <canvas id="reportChart"></canvas>
+                    </div>
+                    
+                    <div class="card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-exclamation-triangle"></i> <span class="lang-zh">異常事件偵測</span><span class="lang-en">Anomaly Detection</span></h3>
+                        </div>
+                        <div class="table-container">
+                            <table id="anomaliesTable">
+                                <thead>
+                                    <tr>
+                                        <th><span class="lang-zh">時間</span><span class="lang-en">Time</span></th>
+                                        <th><span class="lang-zh">類型</span><span class="lang-en">Type</span></th>
+                                        <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                        <th><span class="lang-zh">閾值</span><span class="lang-en">Threshold</span></th>
+                                        <th><span class="lang-zh">持續時間</span><span class="lang-en">Duration</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td colspan="5" style="text-align: center;">
+                                            <span class="lang-zh">無異常事件</span>
+                                            <span class="lang-en">No anomalies</span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    
+                    <!-- 匯出選項 -->
+                    <div class="card">
+                        <h4 class="lang-zh">匯出選項</h4>
+                        <h4 class="lang-en">Export Options</h4>
+                        
+                        <div class="export-options">
+                            <div class="export-option" data-export="png">
+                                <div class="export-icon"><i class="fas fa-file-image"></i></div>
+                                <div class="lang-zh">PNG圖表</div>
+                                <div class="lang-en">PNG Charts</div>
+                                <small class="lang-zh">高品質圖像</small>
+                                <small class="lang-en">High quality</small>
+                            </div>
+                            
+                            <div class="export-option" data-export="jpg">
+                                <div class="export-icon"><i class="fas fa-file-image"></i></div>
+                                <div class="lang-zh">JPG圖表</div>
+                                <div class="lang-en">JPG Charts</div>
+                                <small class="lang-zh">壓縮圖像</small>
+                                <small class="lang-en">Compressed</small>
+                            </div>
+                            
+                            <div class="export-option" data-export="csv">
+                                <div class="export-icon"><i class="fas fa-file-csv"></i></div>
+                                <div class="lang-zh">CSV數據</div>
+                                <div class="lang-en">CSV Data</div>
+                                <small class="lang-zh">原始數據</small>
+                                <small class="lang-en">Raw data</small>
+                            </div>
+                            
+                            <div class="export-option" data-export="pdf">
+                                <div class="export-icon"><i class="fas fa-file-pdf"></i></div>
+                                <div class="lang-zh">PDF報告</div>
+                                <div class="lang-en">PDF Report</div>
+                                <small class="lang-zh">完整報告</small>
+                                <small class="lang-en">Full report</small>
+                            </div>
+                            
+                            <div class="export-option" data-export="zip">
+                                <div class="export-icon"><i class="fas fa-file-archive"></i></div>
+                                <div class="lang-zh">ZIP壓縮包</div>
+                                <div class="lang-en">ZIP Archive</div>
+                                <small class="lang-zh">全部文件</small>
+                                <small class="lang-en">All files</small>
+                            </div>
+                        </div>
+                        
+                        <div class="export-progress" style="display: none;" id="exportProgress">
+                            <div class="progress-text">
+                                <span class="lang-zh">匯出進度:</span>
+                                <span class="lang-en">Export Progress:</span>
+                                <span id="exportPercent">0%</span>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="exportProgressBar" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- CSV分析頁面 -->
+        <div id="csv-analysis" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title"><i class="fas fa-file-csv"></i> <span class="lang-zh">CSV數據分析</span><span class="lang-en">CSV Data Analysis</span></h2>
+                </div>
+                
+                <!-- CSV上傳區域 -->
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-upload"></i> <span class="lang-zh">上傳CSV文件</span><span class="lang-en">Upload CSV File</span></h3>
+                    
+                    <div class="csv-upload-area" id="csvUploadArea">
+                        <div style="margin-bottom: 1.5rem;">
+                            <i class="fas fa-file-upload" style="font-size: 4rem; color: var(--secondary-color);"></i>
+                        </div>
+                        <h4 class="lang-zh">拖放CSV文件到此處，或點擊選擇文件</h4>
+                        <h4 class="lang-en">Drag & drop CSV file here, or click to select</h4>
+                        <p class="lang-zh" style="margin-top: 1rem; color: var(--text-color); opacity: 0.7;">
+                            支援格式: CSV, TXT (時間戳, HR, GSR, Resp)
+                        </p>
+                        <p class="lang-en" style="margin-top: 1rem; color: var(--text-color); opacity: 0.7;">
+                            Supported formats: CSV, TXT (timestamp, HR, GSR, Resp)
+                        </p>
+                        <input type="file" id="csvFileInput" accept=".csv,.txt" style="display: none;">
+                    </div>
+                    
+                    <div style="display: flex; gap: 1rem; margin-top: 1.5rem; flex-wrap: wrap;">
+                        <button class="btn btn-primary" id="loadSampleDataBtn">
+                            <i class="fas fa-database"></i> <span class="lang-zh">載入示例數據</span><span class="lang-en">Load Sample Data</span>
+                        </button>
+                        <button class="btn btn-outline" id="clearCSVDataBtn">
+                            <i class="fas fa-trash"></i> <span class="lang-zh">清除數據</span><span class="lang-en">Clear Data</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 數據預覽 -->
+                <div class="card" id="csvPreviewCard" style="display: none;">
+                    <h3 class="card-title"><i class="fas fa-table"></i> <span class="lang-zh">數據預覽</span><span class="lang-en">Data Preview</span></h3>
+                    
+                    <div class="csv-preview">
+                        <table id="csvPreviewTable">
+                            <thead>
+                                <tr>
+                                    <th><span class="lang-zh">時間戳</span><span class="lang-en">Timestamp</span></th>
+                                    <th><span class="lang-zh">心率 (HR)</span><span class="lang-en">HR</span></th>
+                                    <th><span class="lang-zh">膚電 (GSR)</span><span class="lang-en">GSR</span></th>
+                                    <th><span class="lang-zh">呼吸 (Resp)</span><span class="lang-en">Resp</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="csvPreviewBody">
+                                <!-- 數據將動態生成 -->
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div style="margin-top: 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                        <div>
+                            <span class="lang-zh">數據行數: </span>
+                            <span class="lang-en">Rows: </span>
+                            <span id="csvRowCount">0</span>
+                        </div>
+                        <div>
+                            <button class="btn btn-success" id="analyzeCSVBtn">
+                                <i class="fas fa-chart-line"></i> <span class="lang-zh">分析數據</span><span class="lang-en">Analyze</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 分析結果 -->
+                <div class="card" id="csvAnalysisResults" style="display: none;">
+                    <h3 class="card-title"><i class="fas fa-chart-bar"></i> <span class="lang-zh">分析結果</span><span class="lang-en">Analysis Results</span></h3>
+                    
+                    <!-- 雙儀表板 -->
+                    <div class="dual-gauge-container">
+                        <!-- 即時緊張指數 -->
+                        <div class="digital-gauge">
+                            <div class="gauge-label lang-zh">即時緊張指數</div>
+                            <div class="gauge-label lang-en">Real-time Stress Index</div>
+                            <div class="gauge-value" id="csvStressValue1">--</div>
+                            <div class="gauge-bar">
+                                <div class="gauge-marker" id="csvGaugeMarker1" style="left: 0%;"></div>
+                            </div>
+                            <div class="stress-indicator" id="csvStressIndicator1">
+                                <span class="lang-zh">等待分析...</span>
+                                <span class="lang-en">Waiting for analysis...</span>
+                            </div>
+                        </div>
+                        
+                        <!-- 綜合緊張指數 -->
+                        <div class="digital-gauge">
+                            <div class="gauge-label lang-zh">綜合緊張指數</div>
+                            <div class="gauge-label lang-en">Comprehensive Stress Index</div>
+                            <div class="gauge-value" id="csvStressValue2">--</div>
+                            <div class="gauge-bar">
+                                <div class="gauge-marker" id="csvGaugeMarker2" style="left: 0%;"></div>
+                            </div>
+                            <div class="stress-indicator" id="csvStressIndicator2">
+                                <span class="lang-zh">等待分析...</span>
+                                <span class="lang-en">Waiting for analysis...</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="analysis-list">
+                        <div class="analysis-list-item active" data-csv-tab="summary">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-chart-bar"></i>
+                                    <span class="lang-zh">綜合分析報告</span>
+                                    <span class="lang-en">Summary Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="analysis-results">
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">測試持續時間</div>
+                                        <div class="metric-label lang-en">Test Duration</div>
+                                        <div class="analysis-value" id="csvTestDuration">--</div>
+                                        <div class="metric-unit">秒</div>
+                                    </div>
+                                    
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">數據點數量</div>
+                                        <div class="metric-label lang-en">Data Points</div>
+                                        <div class="analysis-value" id="csvDataPoints">0</div>
+                                        <div class="metric-unit">點</div>
+                                    </div>
+                                    
+                                    <div class="analysis-card">
+                                        <div class="metric-label lang-zh">緊張峰值</div>
+                                        <div class="metric-label lang-en">Stress Peak</div>
+                                        <div class="analysis-value" id="csvStressPeak">--</div>
+                                        <div class="metric-unit">指數</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-csv-tab="hr">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-heart"></i>
+                                    <span class="lang-zh">心率 (HR) 分析</span>
+                                    <span class="lang-en">HR Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="csvHrAvg">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="csvHrMax">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="csvHrMin">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="csvHrStd">--</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-csv-tab="gsr">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-bolt"></i>
+                                    <span class="lang-zh">膚電 (GSR) 分析</span>
+                                    <span class="lang-en">GSR Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="csvGsrAvg">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="csvGsrMax">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="csvGsrMin">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="csvGsrStd">--</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="analysis-list-item" data-csv-tab="resp">
+                            <div class="analysis-list-header">
+                                <div class="analysis-list-title">
+                                    <i class="fas fa-lungs"></i>
+                                    <span class="lang-zh">呼吸頻率 (Resp) 分析</span>
+                                    <span class="lang-en">Respiration Analysis</span>
+                                </div>
+                                <i class="fas fa-chevron-down"></i>
+                            </div>
+                            <div class="analysis-list-content">
+                                <div class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th><span class="lang-zh">指標</span><span class="lang-en">Metric</span></th>
+                                                <th><span class="lang-zh">數值</span><span class="lang-en">Value</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td><span class="lang-zh">平均值</span><span class="lang-en">Average</span></td>
+                                                <td id="csvRespAvg">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最大值</span><span class="lang-en">Max</span></td>
+                                                <td id="csvRespMax">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">最小值</span><span class="lang-en">Min</span></td>
+                                                <td id="csvRespMin">--</td>
+                                            </tr>
+                                            <tr>
+                                                <td><span class="lang-zh">標準差</span><span class="lang-en">Std Dev</span></td>
+                                                <td id="csvRespStd">--</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-container">
+                        <canvas id="csvChart"></canvas>
+                    </div>
+                    
+                    <div style="margin-top: 1.5rem; display: flex; gap: 1rem; flex-wrap: wrap;">
+                        <button class="btn btn-primary" id="exportCSVAnalysisBtn">
+                            <i class="fas fa-download"></i> <span class="lang-zh">匯出分析報告</span><span class="lang-en">Export Analysis</span>
+                        </button>
+                        <button class="btn btn-outline" id="compareWithLiveBtn">
+                            <i class="fas fa-exchange-alt"></i> <span class="lang-zh">與即時數據比較</span><span class="lang-en">Compare with Live</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 參數設定頁面 -->
+        <div id="settings" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title"><i class="fas fa-cog"></i> <span class="lang-zh">系統參數設定</span><span class="lang-en">System Settings</span></h2>
+                </div>
+                
+                <!-- 基準測量時間設定 -->
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-clock"></i> <span class="lang-zh">基準測量時間設定</span><span class="lang-en">Baseline Measurement Time Settings</span></h3>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">基準測量時間（秒）</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">Baseline Measurement Time (seconds)</label>
+                        <input type="range" id="baselineMeasurementTime" min="30" max="300" step="10" value="60" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>30秒</span>
+                            <span id="baselineTimeValueDisplay">60秒</span>
+                            <span>300秒 (5分鐘)</span>
+                        </div>
+                        <p class="lang-zh" style="margin-top: 0.5rem; font-size: 0.9rem; color: var(--text-color); opacity: 0.7;">
+                            建議使用60秒進行基準測量，以確保數據準確性。
+                        </p>
+                        <p class="lang-en" style="margin-top: 0.5rem; font-size: 0.9rem; color: var(--text-color); opacity: 0.7;">
+                            Recommended 60 seconds for baseline measurement to ensure data accuracy.
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- 緊張指數權重設定 -->
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-weight-hanging"></i> <span class="lang-zh">緊張指數權重設定</span><span class="lang-en">Stress Index Weight Settings</span></h3>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">HR 權重 (%)</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">HR Weight (%)</label>
+                        <input type="range" id="hrWeight" min="0" max="100" step="1" value="60" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>0%</span>
+                            <span id="hrWeightValue">60%</span>
+                            <span>100%</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">GSR 權重 (%)</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">GSR Weight (%)</label>
+                        <input type="range" id="gsrWeight" min="0" max="100" step="1" value="30" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>0%</span>
+                            <span id="gsrWeightValue">30%</span>
+                            <span>100%</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">Resp 權重 (%)</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">Resp Weight (%)</label>
+                        <input type="range" id="respWeight" min="0" max="100" step="1" value="10" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>0%</span>
+                            <span id="respWeightValue">10%</span>
+                            <span>100%</span>
+                        </div>
+                    </div>
+                    
+                    <div id="weightSumDisplay" style="margin-bottom: 1.5rem; padding: 1rem; background-color: rgba(59, 130, 246, 0.1); border-radius: 8px; text-align: center;">
+                        <span class="lang-zh">當前權重總和: <span id="weightSumValue">100</span>%</span>
+                        <span class="lang-en">Current Weight Sum: <span id="weightSumValueEn">100</span>%</span>
+                        <div id="weightSumWarning" style="margin-top: 0.5rem; color: var(--warning-color); display: none;">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <span class="lang-zh">權重總和應為100%，系統將自動歸一化處理</span>
+                            <span class="lang-en">Weight sum should be 100%, system will automatically normalize</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h3 class="card-title"><i class="fas fa-sliders-h"></i> <span class="lang-zh">緊張閾值參數設定</span><span class="lang-en">Stress Threshold Parameters</span></h3>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">HR 緊張閾值（基準百分比）</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">HR Stress Threshold (% of baseline)</label>
+                        <input type="range" id="hrThresholdPercent" min="10" max="50" step="1" value="20" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>10%</span>
+                            <span id="hrThresholdPercentValue">20%</span>
+                            <span>50%</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">HR 絕對增加閾值 (BPM)</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">HR Absolute Increase Threshold (BPM)</label>
+                        <input type="range" id="hrThresholdAbsolute" min="5" max="30" step="1" value="16" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>5 BPM</span>
+                            <span id="hrThresholdAbsoluteValue">16 BPM</span>
+                            <span>30 BPM</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">GSR 緊張閾值（基準百分比）</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">GSR Stress Threshold (% of baseline)</label>
+                        <input type="range" id="gsrThresholdPercent" min="5" max="30" step="1" value="15" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>5%</span>
+                            <span id="gsrThresholdPercentValue">15%</span>
+                            <span>30%</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-zh">Resp 緊張閾值（基準百分比）</label>
+                        <label style="display: block; margin-bottom: 0.5rem;" class="lang-en">Resp Stress Threshold (% of baseline)</label>
+                        <input type="range" id="respThresholdPercent" min="10" max="50" step="1" value="25" style="width: 100%;">
+                        <div style="display: flex; justify-content: space-between;">
+                            <span>10%</span>
+                            <span id="respThresholdPercentValue">25%</span>
+                            <span>50%</span>
+                        </div>
+                    </div>
+                    
+                    <div style="margin-bottom: 1.5rem;">
+                        <label style="display: block; margin-bottom: 0.5rem;">
+                            <input type="checkbox" id="enableEnhancedAlgo" checked>
+                            <span class="lang-zh">啟用改良呼吸頻率演算法</span>
+                            <span class="lang-en">Enable Enhanced Respiration Algorithm</span>
+                        </label>
+                    </div>
+                    
+                    <div>
+                        <button class="btn btn-primary" id="saveSettingsBtn">
+                            <i class="fas fa-save"></i> <span class="lang-zh">儲存設定</span><span class="lang-en">Save Settings</span>
+                        </button>
+                        <button class="btn btn-outline" id="resetSettingsBtn">
+                            <i class="fas fa-undo"></i> <span class="lang-zh">重設為預設值</span><span class="lang-en">Reset to Default</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 通知區域 -->
+    <div id="notificationArea"></div>
+
+    <!-- 載入中覆蓋層 -->
+    <div class="overlay" id="loadingOverlay">
+        <div class="overlay-content">
+            <div class="loading-spinner" style="margin: 0 auto 1.5rem;"></div>
+            <h3 id="loadingTitle" class="lang-zh">處理中...</h3>
+            <h3 id="loadingTitleEn" class="lang-en">Processing...</h3>
+            <p id="loadingMessage" class="lang-zh">請稍候，正在處理您的請求</p>
+            <p id="loadingMessageEn" class="lang-en">Please wait, processing your request</p>
+        </div>
+    </div>
+
+    <!-- Chart.js 庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+
+    <!-- 引入模組化 JS (順序重要) -->
+    <script src="js/core.js"></script>
+    <script src="js/tutorial.js"></script>
+    <script src="js/settings.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/baseline.js"></script>
+    <script src="js/stress.js"></script>
+    <script src="js/bluetooth.js"></script>
+    <script src="js/serial.js"></script>
+    <script src="js/simulation.js"></script>
+    <script src="js/csv.js"></script>
+    <script src="js/main.js"></script>
+</body>
+</html>
